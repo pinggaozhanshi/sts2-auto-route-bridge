@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+.dotnet_cli_home/
+bin/
+obj/
+bridge_mod/**/bin/
+bridge_mod/**/obj/
+release/
+.tools/
+mod-uploader.log

@@ -1,0 +1,31 @@
+[project]
+name = "sts2-auto-battle"
+version = "0.1.0"
+description = "A pluggable Slay the Spire 2 combat state collector and AI-assisted auto-battle planner."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+screen = [
+  "mss>=9.0.0",
+  "pillow>=10.0.0",
+]
+control = [
+  "pyautogui>=0.9.54",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+sts2-auto-battle = "sts2_auto_battle.cli:main"
+sts2-mock-bridge = "sts2_auto_battle.mock_bridge:main"
+sts2-auto-route = "sts2_auto_battle.route_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sts2_auto_battle"]

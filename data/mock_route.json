@@ -1,0 +1,17 @@
+{
+  "act": 1,
+  "ascension": 0,
+  "floor": 2,
+  "current": {"col": 2, "row": 1},
+  "map_generation": 1,
+  "resources": {"hp": 58, "max_hp": 80, "gold": 126, "potion_count": 1, "potion_slots": 3, "deck_size": 13, "upgraded_cards": 2, "relic_count": 2, "deck_score": 0.2},
+  "nodes": [
+    {"col": 2, "row": 1, "type": "monster", "visited": true, "children": [{"col": 1, "row": 2}, {"col": 3, "row": 2}]},
+    {"col": 1, "row": 2, "type": "rest_site", "travelable": true, "children": [{"col": 1, "row": 3}]},
+    {"col": 3, "row": 2, "type": "elite", "travelable": true, "children": [{"col": 3, "row": 3}]},
+    {"col": 1, "row": 3, "type": "elite", "children": [{"col": 2, "row": 4}]},
+    {"col": 3, "row": 3, "type": "shop", "children": [{"col": 2, "row": 4}]},
+    {"col": 2, "row": 4, "type": "rest_site", "children": [{"col": 2, "row": 5}]},
+    {"col": 2, "row": 5, "type": "boss", "children": []}
+  ]
+}

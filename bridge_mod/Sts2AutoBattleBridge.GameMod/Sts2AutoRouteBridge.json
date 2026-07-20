@@ -1,0 +1,12 @@
+{
+  "id": "Sts2AutoRouteBridge",
+  "name": "STS2 Auto Route Bridge",
+  "author": "local",
+  "description": "Low-latency localhost run-state and adaptive route bridge.",
+  "version": "0.9.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false,
+  "min_game_version": "0.109.0"
+}

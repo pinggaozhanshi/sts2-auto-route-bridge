@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Sts2AutoRouteBridge</AssemblyName>
+    <Sts2Dir Condition="'$(Sts2Dir)' == ''">D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64</Sts2Dir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Sts2AutoBattleBridge\BridgeServer.cs" Link="Bridge\BridgeServer.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\IActionExecutor.cs" Link="Bridge\IActionExecutor.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\ICombatStateProvider.cs" Link="Bridge\ICombatStateProvider.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\IRunStateProvider.cs" Link="Bridge\IRunStateProvider.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\ProtocolModels.cs" Link="Bridge\ProtocolModels.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\StubActionExecutor.cs" Link="Bridge\StubActionExecutor.cs" />
+    <Compile Include="..\Sts2AutoBattleBridge\StubCombatStateProvider.cs" Link="Bridge\StubCombatStateProvider.cs" />
+    <Reference Include="sts2"><HintPath>$(Sts2Dir)\sts2.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(Sts2Dir)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(Sts2Dir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
