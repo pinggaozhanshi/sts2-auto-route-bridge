@@ -41,6 +41,11 @@ $releaseRoot = Join-Path $projectRoot "release"
 $packageRoot = Join-Path $releaseRoot "Sts2AutoRouteBridge-v$version"
 $modFolder = Join-Path $packageRoot "Sts2AutoRouteBridge"
 $zipPath = Join-Path $releaseRoot "Sts2AutoRouteBridge-v$version.zip"
+$releaseRootFull = [System.IO.Path]::GetFullPath($releaseRoot).TrimEnd('\')
+$packageRootFull = [System.IO.Path]::GetFullPath($packageRoot)
+if (-not $packageRootFull.StartsWith("$releaseRootFull\", [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing to rebuild a release package outside $releaseRootFull"
+}
 
 if (Test-Path -LiteralPath $packageRoot) {
     Remove-Item -LiteralPath $packageRoot -Recurse -Force

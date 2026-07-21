@@ -25,11 +25,26 @@ $workspaceName = "Sts2AutoRouteBridge-Workshop"
 $workspace = Join-Path $releaseRoot $workspaceName
 $content = Join-Path $workspace "content"
 $sourceMod = Join-Path $releaseRoot "Sts2AutoRouteBridge-v$version\Sts2AutoRouteBridge"
+$releaseRootFull = [System.IO.Path]::GetFullPath($releaseRoot).TrimEnd('\')
+$workspaceFull = [System.IO.Path]::GetFullPath($workspace)
+if (-not $workspaceFull.StartsWith("$releaseRootFull\", [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing to rebuild a Workshop workspace outside $releaseRootFull"
+}
+
+$modIdPath = Join-Path $workspace "mod_id.txt"
+$existingModId = if (Test-Path -LiteralPath $modIdPath) {
+    (Get-Content -LiteralPath $modIdPath -Raw).Trim()
+} else {
+    ""
+}
 
 if (Test-Path -LiteralPath $workspace) {
     Remove-Item -LiteralPath $workspace -Recurse -Force
 }
 New-Item -ItemType Directory -Path $content -Force | Out-Null
+if (-not [string]::IsNullOrWhiteSpace($existingModId)) {
+    Set-Content -LiteralPath $modIdPath -Value $existingModId -Encoding ascii
+}
 Copy-Item -LiteralPath (Join-Path $sourceMod "Sts2AutoRouteBridge.dll") -Destination $content -Force
 Copy-Item -LiteralPath (Join-Path $sourceMod "Sts2AutoRouteBridge.json") -Destination $content -Force
 
