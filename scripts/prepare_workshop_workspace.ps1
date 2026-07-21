@@ -10,7 +10,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoRouteBridge.json"
+$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.json"
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $version = [string]$manifest.version
 
@@ -37,7 +37,7 @@ $workshopJson = @{
     title = "STS2 Auto Route Bridge"
     description = "Local route overlay for Slay the Spire 2. Green is recommended, red maximizes campfires then question marks, and blue marks overlap. UI-only and safe for multiplayer clients."
     visibility = $Visibility
-    changeNote = "Release ${version}: improved compatibility checks and native map path overlays."
+    changeNote = "Release ${version}: route-only cleanup, multiplayer-stable toggle positioning, and reliable native path overlays."
     tags = @('Tools & APIs', 'Utility', 'Simplified Chinese', 'English')
     dependencies = @()
     contentDescriptors = @()

@@ -2,7 +2,7 @@
 
 > 卡牌总数:577 · 游戏版本:0.109.x · 生成:`python tools/build_card_db.py`
 > 机读数据库:`data/cards_db.json`(本文件由同一脚本生成,请勿手改)。
-> 人工修正:编辑 `src/sts2_auto_battle/upgrade_rules.py` 的 `OVERRIDES` 后重跑脚本。
+> 人工修正:编辑 `src/sts2_route_planner/upgrade_rules.py` 的 `OVERRIDES` 后重跑脚本。
 
 ## 1. 数据来源
 

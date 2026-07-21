@@ -4,13 +4,12 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Runs;
-using Sts2AutoBattleBridge;
 
 namespace Sts2AutoRouteBridge;
 
 public sealed partial class RouteBridgeNode : Node, IRunStateProvider, IMapNodeExecutor
 {
-    private BridgeServer? _server;
+    private RouteBridgeServer? _server;
     private string _cachedRunJson = BridgeJson.Serialize(new BridgeResult(false, "no active run"));
 
     public override void _Ready()
@@ -23,8 +22,7 @@ public sealed partial class RouteBridgeNode : Node, IRunStateProvider, IMapNodeE
     {
         if (_server is not null)
             return;
-        _server = new BridgeServer(
-            new StubCombatStateProvider(), new StubActionExecutor(), this, this);
+        _server = new RouteBridgeServer(this, this);
         _server.Start();
     }
 

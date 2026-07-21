@@ -1,66 +1,47 @@
 # Adaptive route planning
 
-The route module reads the in-memory `RunState.Map` graph through the game mod. It does not use OCR. Every `MapPoint` is exported with its coordinate, type, children, visited state, and current travelability.
+模组直接读取游戏内存中的 `RunState.Map` 图，不使用截图或 OCR。每个地图节点包含坐标、房间类型、子节点、访问状态和当前可达状态。
 
-The in-game mod also contains a native route planner and overlay. Whenever the map opens it automatically recognizes the full graph and redraws route lines:
+## 游戏内显示
 
-- green segments: the adaptive recommended route;
-- red segments: the route with the most rest sites; among routes tied on rest sites, the one with the most question marks;
-- blue segments: connections shared by both routes.
+- 绿色：综合推荐路线。
+- 红色：先最大化火堆数量，再最大化问号数量。
+- 蓝色：两条路线重合的路段。
 
-The overlay does not add text labels to map icons. Colored overlays duplicate the game's native path TextureRects from `NMapScreen._paths`, so their dashes, rotation, jitter, spacing, and map scrolling remain pixel-aligned with the original paths.
-The map screen also has a local `路线: 开/关` button below the right-side map legend. It starts disabled, and turning it off clears the route layer immediately; turning it back on redraws the current plan. The button has separate hover and pressed states. Route lines are thin curved strokes with transparent gaps around visible node icons, so recommended paths do not cover the map symbols.
+开关位于右侧地图图例下方并默认关闭。按钮挂在图例控件下，因此多人布局、UI 缩放和窗口尺寸改变时会一起移动。路线覆盖层挂在每一段原版 `TextureRect` 虚线上，继承原版滚动、旋转、缩放、动画和透明空隙，不覆盖节点图标。
 
-No Python process is required for automatic map annotations. The Python route command remains available for diagnostics, JSON output, and external automation.
+地图在部分布局下会延后创建 `_paths`。模组在地图打开后进行短周期重试，只有原版路径节点就绪后才绘制，避免偶发空白。
 
-The overlay is multiplayer-local: it reads the shared map plus the local player's resources, creates only local UI controls, sends no annotation data over the network, and never submits multiplayer map votes. The manifest declares `affects_gameplay: false`, so other players do not need the mod.
+## 评分目标
 
-## Decision objective
+规划器首先检查整条路径上的最低预计生命，而不是只看终点生命。可生存路径再综合比较：
 
-The planner first rejects routes whose estimated HP at the worst point of the path (not just at the end) crosses the configured death buffer — a route that would kill the player mid-way is infeasible even if a later rest site would heal back up. The red comparison route uses a strict priority of rest-site count, then question-mark count; normal survivability and route score only break exact ties. Among survivable paths it balances:
+- 普通敌人、精英、问号和 Boss 的预计生命损失；
+- 卡牌、遗物、锻造、商店和精英奖励带来的成长；
+- 当前生命、药水、金币、牌组、升级、遗物、章节和进阶等级；
+- 路线之外仍可转向的分支数量；
+- 火堆与高风险节点的先后顺序。
 
-- expected HP loss from hallway fights, elites, unknown rooms, and the boss;
-- long-term power from cards, relics, upgrades, shops, and elite rewards, discounted by a time horizon so that early gains (which compound over the rest of the act) outrank identical gains right before the boss;
-- current HP, potions, gold, deck size, upgrades, relic count, act, and ascension;
-- future flexibility, measured as the number of distinct escape branches (children leaving the path), capped;
-- node order, so rest-before-elite and elite-between-rest patterns score differently.
+火堆会根据当前生命和牌库中的最佳升级目标，在休息与锻造价值之间取较高者。地图路径数正常时会完整枚举；只有异常大的图才退化为束搜索。
 
-Rest sites are evaluated greedily per path: heal when HP is below `rest_hp_threshold` and the heal (`rest_heal_ratio` of max HP) is meaningful, otherwise smith, with the upgrade value scaled by how many unupgraded cards remain and by the time horizon.
+## 诊断命令
 
-Path enumeration counts all paths with a DP over the map DAG first. Maps under `max_paths` (all normal maps) get a complete, deterministic enumeration; only pathological maps fall back to a per-depth beam search, and final scoring still re-evaluates every candidate exactly.
-
-The engine collects state a second time immediately before selecting a node. If HP, gold, potions, deck, relics, floor, current coordinate, or map generation changed, it discards the old result and replans.
-
-## Commands
-
-Mock planning:
+离线 mock 规划：
 
 ```powershell
-python -m sts2_auto_battle.route_cli --config config.example.toml --mock --dry-run
+python -m sts2_route_planner.route_cli --config config.example.toml --mock --dry-run
 ```
 
-Install the in-game bridge:
+读取游戏状态但不选点：
 
 ```powershell
-.\scripts\install_game_mod.ps1
+sts2-auto-route --config config.example.toml --dry-run
 ```
 
-Read and print a live plan without moving:
+单人模式持续重规划并选择合法节点：
 
 ```powershell
-sts2-auto-route --config config.toml --dry-run
+sts2-auto-route --config config.example.toml --loop
 ```
 
-Continuously replan and select legal nodes in a single-player run:
-
-```powershell
-sts2-auto-route --config config.toml --loop
-```
-
-Automatic selection is deliberately rejected in multiplayer. The bridge binds only to `127.0.0.1`, validates that the coordinate exists and is directly reachable, and submits the movement through the game's action synchronizer on the Godot main thread.
-
-## Research basis
-
-- Mega Crit's current game assembly XML documents `IRunState.Map`, `CurrentMapCoord`, `ActMap`, `MapPoint`, and `MoveToMapCoordAction` in the installed v0.109.0 build.
-- The official Steam update notes confirm the integrated mod loader and Workshop support.
-- Community route guidance consistently values elite rewards, rest/elite ordering, shops with enough gold, and retaining pivot points. Exact weights remain configurable because character, deck, ascension, and balance patches change the correct tradeoff.
+多人模式禁止通过接口选点；游戏内彩色路线仍可正常使用。

@@ -2,25 +2,8 @@
 base_url = "http://127.0.0.1:17320"
 timeout_seconds = 0.25
 
-[ai]
-base_url = "https://api.openai.com/v1"
-api_key_env = "STS2_AI_API_KEY"
-model = "gpt-4.1-mini"
-timeout_seconds = 30
-low_latency_budget_seconds = 0.8
-
 [runtime]
-collector = "bridge"
-executor = "bridge"
-planner = "simulator"
-max_actions_per_turn = 20
 loop_sleep_seconds = 0.2
-simulator_max_nodes = 20000
-simulator_max_time_seconds = 0.02
-dry_run = true
-
-[screen]
-monitor_index = 1
 
 [route]
 max_paths = 10000

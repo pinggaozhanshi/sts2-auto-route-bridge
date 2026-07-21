@@ -1,6 +1,6 @@
-from sts2_auto_battle.route_collectors import route_state_from_bridge
-from sts2_auto_battle.route_engine import AdaptiveRouteEngine, DryRunRouteExecutor
-from sts2_auto_battle.route_planner import AdaptiveRoutePlanner
+from sts2_route_planner.route_collectors import route_state_from_bridge
+from sts2_route_planner.route_engine import AdaptiveRouteEngine, DryRunRouteExecutor
+from sts2_route_planner.route_planner import AdaptiveRoutePlanner
 
 
 def _state(hp: int) -> dict:

@@ -14,7 +14,7 @@ Outputs:
     data/cards_db.json                 machine-readable DB consumed by CardLibrary
     docs/card_upgrade_priorities.md    human-readable 敲位 report
 
-Community knowledge hook: edit OVERRIDES in src/sts2_auto_battle/upgrade_rules.py
+Community knowledge hook: edit OVERRIDES in src/sts2_route_planner/upgrade_rules.py
 (e.g. from community tier lists / 敲位图) and re-run this script — do not edit
 cards_db.json by hand.
 """
@@ -30,14 +30,14 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from sts2_auto_battle.upgrade_rules import OVERRIDES, build_card_entry  # noqa: E402
+from sts2_route_planner.upgrade_rules import OVERRIDES, build_card_entry  # noqa: E402
 
 CODEX_API = "https://spire-codex.com/api/cards?limit=700"
 RAW_CODEX = PROJECT_ROOT / "data" / "codex_cards_raw.json"
 RAW_SPIREWIKI = PROJECT_ROOT / "data" / "spirewiki_cards_raw.json"
 OUT_JSON = PROJECT_ROOT / "data" / "cards_db.json"
 OUT_MD = PROJECT_ROOT / "docs" / "card_upgrade_priorities.md"
-OUT_CSHARP = PROJECT_ROOT / "bridge_mod" / "Sts2AutoBattleBridge.GameMod" / "CardUpgradeScores.g.cs"
+OUT_CSHARP = PROJECT_ROOT / "bridge_mod" / "Sts2AutoRouteBridge.GameMod" / "CardUpgradeScores.g.cs"
 DATA_VERSION = "0.109.x"
 
 RARITY_ORDER = {"Basic": 0, "Common": 1, "Uncommon": 2, "Rare": 3, "Ancient": 4, "Event": 5, "Special": 6}
@@ -174,7 +174,7 @@ def write_md_report(db: dict) -> None:
         "",
         f"> 卡牌总数:{db['_meta']['card_count']} · 游戏版本:{DATA_VERSION} · 生成:`python tools/build_card_db.py`",
         "> 机读数据库:`data/cards_db.json`(本文件由同一脚本生成,请勿手改)。",
-        "> 人工修正:编辑 `src/sts2_auto_battle/upgrade_rules.py` 的 `OVERRIDES` 后重跑脚本。",
+        "> 人工修正:编辑 `src/sts2_route_planner/upgrade_rules.py` 的 `OVERRIDES` 后重跑脚本。",
         "",
         "## 1. 数据来源",
         "",

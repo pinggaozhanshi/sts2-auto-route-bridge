@@ -1,53 +1,33 @@
-# Compatibility and Release Policy
+# Compatibility and release policy
 
 ## Tested build
 
-- Game branch: local Steam installation reported by `release_info.json`
-- Tested game version: `0.109.0`
-- Mod version: `0.9.0`
+- Game version: `0.109.0`
+- Mod version: `0.10.0`
 - Platform: Windows x64
-- Runtime: .NET 10 / GodotSharp shipped with the game
+- Runtime: .NET 10 and the GodotSharp assemblies shipped with the game
 - Dependencies: none
 
-The manifest declares `min_game_version: 0.109.0`. The installer reads the
-game's own `release_info.json` before building. Older versions are rejected;
-newer versions produce a warning and require a log check after launch.
+清单声明 `min_game_version: 0.109.0`。安装脚本会读取游戏的 `release_info.json`：低于最低版本时停止安装，高于已测试版本时给出警告。
 
-Slay the Spire 2 has frequent main and beta branch changes. This mod uses
-Harmony patches and a small number of private game fields, so a game update
-can require a rebuild even when the public manifest still loads. The first
-things to check after an update are `godot.log`, the map overlay, and
-`GET http://127.0.0.1:17320/health`.
+模组使用 Harmony 和少量私有地图字段。游戏更新后优先检查 `godot.log`、地图开关、彩色路径以及 `GET http://127.0.0.1:17320/health`。
 
 ## Multiplayer
 
-The manifest sets `affects_gameplay` to `false` because this mod only creates
-local UI and reads the map. The route overlay is local to the player. The HTTP
-bridge binds only to `127.0.0.1`, and automatic map-node selection is rejected
-when the run is multiplayer. Other players do not need this mod for the
-overlay to load.
+清单设置 `affects_gameplay: false`。地图覆盖层和按钮只存在于本地 UI，其他玩家无需安装。按钮以右侧图例为父节点并监听图例尺寸变化，避免多人布局变化导致偏移。
 
-Do not change `affects_gameplay` to `true` unless the mod begins changing
-serialized game models or multiplayer actions. The community modding guide
-warns that an incorrect value can cause multiplayer desync or unnecessary
-mod-mismatch errors.
+本地接口只绑定 `127.0.0.1`，多人局会拒绝选点请求。除非未来开始修改同步数据或多人动作，否则不要将 `affects_gameplay` 改为 `true`。
 
 ## Graceful degradation
 
-- If the map legend field is unavailable, the toggle button stays hidden.
-- If the native map path table is unavailable, no colored overlay is drawn;
-  the game's original map remains usable.
-- If the bridge cannot start, map rendering is still independent of the HTTP
-  bridge and the game can continue without route automation.
-- The map executor validates that a target node exists and is directly
-  reachable before enqueueing a move.
+- 地图图例尚未创建时，短暂延迟后重试初始化按钮。
+- 原版路径表尚未完成时，在限定时间内重试绘制。
+- 某一段路径不存在时只跳过该段，原版地图保持可用。
+- 本地接口启动失败不会影响路线规划与显示。
 
 ## Release contents
 
-A distributable mod is one folder containing only:
+发布内容只包含：
 
 - `Sts2AutoRouteBridge.json`
 - `Sts2AutoRouteBridge.dll`
-
-The repository source, build output, `.dotnet_cli_home`, Python caches, and
-Workshop uploader records must not be included in the Workshop content.

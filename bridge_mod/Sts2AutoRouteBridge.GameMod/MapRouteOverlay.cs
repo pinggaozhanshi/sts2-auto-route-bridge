@@ -13,17 +13,19 @@ internal static class MapRouteOverlayPatch
     [HarmonyPostfix]
     private static void Postfix(NMapScreen __instance)
     {
-        Callable.From(() => MapRouteOverlay.Apply(__instance)).CallDeferred();
+        MapRouteOverlay.ScheduleApply(__instance);
     }
 }
 
 internal static class MapRouteOverlay
 {
-    private const string RouteLayerName = "Sts2AutoRouteLines";
+    private const string OverlayNamePrefix = "Sts2AutoRouteOverlay_";
     private const string ToggleButtonName = "Sts2AutoRouteToggle";
     private const float ToggleButtonWidth = 156.0f;
     private const float ToggleButtonHeight = 42.0f;
     private const float ToggleButtonGap = 14.0f;
+    private const int MaxApplyAttempts = 12;
+    private const double RetryDelaySeconds = 0.08;
     private static bool _enabled;
 
     private static readonly FieldInfo? PathsContainerField = typeof(NMapScreen)
@@ -37,31 +39,48 @@ internal static class MapRouteOverlay
     private static readonly Color MaxRestColor = new("ef5b64");
     private static readonly Color SharedColor = new("4a8dff");
 
-    public static void Apply(NMapScreen screen)
+    public static void ScheduleApply(NMapScreen screen, int attempt = 0)
     {
-        var pathsContainer = PathsContainerField?.GetValue(screen) as Control;
-        if (pathsContainer is null)
+        if (!GodotObject.IsInstanceValid(screen))
             return;
 
-        EnsureToggleButton(screen, pathsContainer);
-        Clear(pathsContainer);
-        if (!_enabled)
-            return;
+        Callable.From(() =>
+        {
+            if (!GodotObject.IsInstanceValid(screen) || !screen.IsInsideTree())
+                return;
 
-        DrawRoutes(screen, pathsContainer);
+            if (Apply(screen) || attempt >= MaxApplyAttempts)
+                return;
+
+            var timer = screen.GetTree()?.CreateTimer(RetryDelaySeconds);
+            if (timer is not null)
+                timer.Timeout += () => ScheduleApply(screen, attempt + 1);
+        }).CallDeferred();
     }
 
-    private static void DrawRoutes(NMapScreen screen, Control pathsContainer)
+    private static bool Apply(NMapScreen screen)
+    {
+        var pathsContainer = PathsContainerField?.GetValue(screen) as Control;
+        var legend = MapLegendField?.GetValue(screen) as Control;
+        if (pathsContainer is null || legend is null || !legend.IsInsideTree())
+            return false;
+
+        EnsureToggleButton(screen, legend);
+        Clear(pathsContainer);
+        return !_enabled || DrawRoutes(screen);
+    }
+
+    private static bool DrawRoutes(NMapScreen screen)
     {
         var manager = RunManager.Instance;
         if (manager is null || !manager.IsInProgress)
-            return;
+            return true;
         var state = manager.DebugOnlyGetState();
         if (state is null)
-            return;
+            return true;
         var plan = InGameRoutePlanner.Plan(state);
         if (plan is null)
-            return;
+            return true;
 
         var recommended = BuildSegments(state, plan.Path);
         var maxRest = BuildSegments(state, plan.MaxRestPath);
@@ -70,16 +89,9 @@ internal static class MapRouteOverlay
             .Select(group => group.First())
             .ToArray();
         if (allSegments.Length == 0)
-            return;
+            return true;
 
-        var routeLayer = new Node2D
-        {
-            Name = RouteLayerName,
-            ZIndex = 30,
-            ZAsRelative = true,
-        };
-        pathsContainer.AddChild(routeLayer);
-
+        var overlayCount = 0;
         foreach (var segment in allSegments)
         {
             var inRecommended = recommended.ContainsKey(segment.Key);
@@ -87,12 +99,20 @@ internal static class MapRouteOverlay
             var color = inRecommended && inMaxRest
                 ? SharedColor
                 : inRecommended ? RecommendedColor : MaxRestColor;
-            AddNativePathOverlay(screen, routeLayer, segment, color);
+            overlayCount += AddNativePathOverlay(screen, segment, color);
         }
 
-        GD.Print(
-            $"[Sts2AutoRouteBridge] drew route lines recommended={recommended.Count} " +
-            $"maxRest={maxRest.Count} shared={recommended.Keys.Intersect(maxRest.Keys).Count()}");
+        if (overlayCount > 0)
+        {
+            GD.Print(
+                $"[Sts2AutoRouteBridge] drew {overlayCount} native path overlays " +
+                $"recommended={recommended.Count} maxRest={maxRest.Count} " +
+                $"shared={recommended.Keys.Intersect(maxRest.Keys).Count()}");
+        }
+
+        // NMapScreen builds _paths after Open in some layouts. Returning false
+        // keeps the short retry window alive until native path nodes exist.
+        return overlayCount > 0;
     }
 
     private static Dictionary<string, RouteSegment> BuildSegments(
@@ -113,9 +133,9 @@ internal static class MapRouteOverlay
         return result;
     }
 
-    private static void EnsureToggleButton(NMapScreen screen, Control pathsContainer)
+    private static void EnsureToggleButton(NMapScreen screen, Control legend)
     {
-        var button = screen.GetNodeOrNull<Button>(ToggleButtonName);
+        var button = legend.GetNodeOrNull<Button>(ToggleButtonName);
         if (button is null)
         {
             button = new Button
@@ -126,22 +146,29 @@ internal static class MapRouteOverlay
                 ZIndex = 200,
                 MouseFilter = Control.MouseFilterEnum.Stop,
                 FocusMode = Control.FocusModeEnum.None,
-                TooltipText = "切换路线规划显示",
+                TooltipText = "\u5207\u6362\u8def\u7ebf\u89c4\u5212\u663e\u793a",
             };
             ConfigureToggleButtonStyle(button);
-            screen.AddChild(button);
+            legend.AddChild(button);
+            PositionToggleButton(legend, button);
+            legend.Resized += () =>
+            {
+                if (GodotObject.IsInstanceValid(button))
+                    PositionToggleButton(legend, button);
+            };
             button.Pressed += () =>
             {
                 _enabled = !_enabled;
                 UpdateToggleButton(button);
                 PlayToggleButtonFeedback(button);
-                Clear(pathsContainer);
+                if (PathsContainerField?.GetValue(screen) is Control pathsContainer)
+                    Clear(pathsContainer);
                 if (_enabled)
-                    DrawRoutes(screen, pathsContainer);
+                    ScheduleApply(screen);
             };
         }
 
-        PositionToggleButton(screen, button);
+        PositionToggleButton(legend, button);
         UpdateToggleButton(button);
     }
 
@@ -152,39 +179,22 @@ internal static class MapRouteOverlay
         button.SelfModulate = _enabled
             ? new Color(1.0f, 1.0f, 1.0f, 1.0f)
             : new Color(0.88f, 0.88f, 0.88f, 0.78f);
-        button.TooltipText = _enabled ? "关闭路线规划" : "打开路线规划";
+        button.TooltipText = _enabled
+            ? "\u5173\u95ed\u8def\u7ebf\u89c4\u5212"
+            : "\u6253\u5f00\u8def\u7ebf\u89c4\u5212";
     }
 
-    private static void PositionToggleButton(NMapScreen screen, Button button)
+    private static void PositionToggleButton(Control legend, Button button)
     {
-        var legend = MapLegendField?.GetValue(screen) as Control;
-        if (legend is null || !legend.IsInsideTree())
-        {
-            GD.Print("[Sts2AutoRouteBridge] map legend was not ready; keeping toggle button hidden");
-            button.Visible = false;
-            return;
-        }
-
-        var legendRect = legend.GetGlobalRect();
-        if (legendRect.Size.X <= 1.0f || legendRect.Size.Y <= 1.0f)
-        {
-            button.Visible = false;
-            return;
-        }
-
-        var globalPosition = new Vector2(
-            legendRect.Position.X + legendRect.Size.X - ToggleButtonWidth,
-            legendRect.Position.Y + legendRect.Size.Y + ToggleButtonGap);
-        var inverse = screen.GetGlobalTransformWithCanvas().AffineInverse();
-        button.Position = inverse * globalPosition;
+        var x = Math.Max(0.0f, legend.Size.X - ToggleButtonWidth);
+        button.Position = new Vector2(x, legend.Size.Y + ToggleButtonGap);
         button.Size = new Vector2(ToggleButtonWidth, ToggleButtonHeight);
-        button.Visible = true;
+        button.Visible = legend.Size.X > 1.0f && legend.Size.Y > 1.0f;
     }
 
     private static void ConfigureToggleButtonStyle(Button button)
     {
-        var gameFont = ResourceLoader.Load<Font>(
-            "res://themes/kreon_regular_shared.tres");
+        var gameFont = ResourceLoader.Load<Font>("res://themes/kreon_regular_shared.tres");
         if (gameFont is not null)
             button.AddThemeFontOverride("font", gameFont);
 
@@ -243,43 +253,40 @@ internal static class MapRouteOverlay
             .TweenProperty(button, "scale", Vector2.One, 0.12f);
     }
 
-    private static void AddNativePathOverlay(
+    private static int AddNativePathOverlay(
         NMapScreen screen,
-        Node2D layer,
         RouteSegment segment,
         Color color)
     {
         var sourcePaths = FindNativePaths(screen, segment);
-        if (sourcePaths.Count == 0)
-        {
-            GD.Print(
-                $"[Sts2AutoRouteBridge] native map path not found for {segment.Key}; " +
-                "skipping overlay segment");
-            return;
-        }
-
+        var count = 0;
         foreach (var source in sourcePaths)
         {
-            var overlay = source.Duplicate() as TextureRect;
-            if (overlay is null)
+            if (!GodotObject.IsInstanceValid(source))
                 continue;
 
-            overlay.Name = $"RouteOverlay_{segment.Key}";
-            overlay.MouseFilter = Control.MouseFilterEnum.Ignore;
-            overlay.ZIndex = 1;
-            overlay.Modulate = color;
-            layer.AddChild(overlay);
-            // The source TextureRect already contains the game's exact dashed
-            // geometry, jitter, rotation, and spacing. Reusing its global
-            // transform keeps the overlay pixel-aligned with the native path.
-            // _paths entries are direct children of _pathsContainer, while the
-            // overlay layer is a zero-offset child of that same container.
-            overlay.Position = source.Position;
+            // Parenting to the original dashed TextureRect makes every map
+            // transform, animation and multiplayer layout adjustment automatic.
+            var overlay = new TextureRect
+            {
+                Name = $"{OverlayNamePrefix}{segment.Key}",
+                Texture = source.Texture,
+                ExpandMode = source.ExpandMode,
+                StretchMode = source.StretchMode,
+                FlipH = source.FlipH,
+                FlipV = source.FlipV,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                ZIndex = 1,
+                ZAsRelative = true,
+                SelfModulate = color,
+            };
+            source.AddChild(overlay);
+            overlay.Position = Vector2.Zero;
             overlay.Size = source.Size;
-            overlay.Rotation = source.Rotation;
-            overlay.Scale = source.Scale;
-            overlay.PivotOffset = source.PivotOffset;
+            overlay.PivotOffset = Vector2.Zero;
+            count++;
         }
+        return count;
     }
 
     private static IReadOnlyList<TextureRect> FindNativePaths(
@@ -290,24 +297,30 @@ internal static class MapRouteOverlay
         if (pathDictionary is null)
             return [];
 
-        var key = (segment.From.coord, segment.To.coord);
-        if (!pathDictionary.Contains(key))
-            return [];
-        if (pathDictionary[key] is not System.Collections.IEnumerable rawPaths)
+        var forward = (segment.From.coord, segment.To.coord);
+        var reverse = (segment.To.coord, segment.From.coord);
+        var rawPaths = pathDictionary.Contains(forward)
+            ? pathDictionary[forward]
+            : pathDictionary.Contains(reverse) ? pathDictionary[reverse] : null;
+        if (rawPaths is not System.Collections.IEnumerable paths)
             return [];
 
-        return rawPaths.OfType<TextureRect>().ToArray();
+        return paths.OfType<TextureRect>().ToArray();
     }
 
-    private static void Clear(Node pathsContainer)
+    private static void Clear(Node root)
     {
-        foreach (var child in pathsContainer.GetChildren().OfType<Node>().Where(node => node.Name == RouteLayerName).ToArray())
-            child.QueueFree();
+        foreach (var child in root.GetChildren().OfType<Node>().ToArray())
+        {
+            if (child.Name.ToString().StartsWith(OverlayNamePrefix, StringComparison.Ordinal))
+                child.QueueFree();
+            else
+                Clear(child);
+        }
     }
 
     private sealed record RouteSegment(MapPoint From, MapPoint To)
     {
         public string Key => $"{From.coord.col},{From.coord.row}>{To.coord.col},{To.coord.row}";
     }
-
 }

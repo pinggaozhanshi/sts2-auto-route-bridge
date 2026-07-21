@@ -9,8 +9,8 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $gameRoot = (Resolve-Path -LiteralPath $GameDirectory).Path
 $gameData = Join-Path $gameRoot "data_sts2_windows_x86_64"
-$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoRouteBridge.json"
-$project = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoBattleBridge.GameMod.csproj"
+$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.json"
+$project = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.GameMod.csproj"
 $nugetConfig = Join-Path $projectRoot "NuGet.Config"
 
 if (-not (Test-Path -LiteralPath $manifestPath)) {
@@ -36,7 +36,7 @@ if (-not $SkipGameVersionCheck) {
 dotnet build $project --configuration $Configuration --configfile $nugetConfig -p:Sts2Dir=$gameData
 if ($LASTEXITCODE -ne 0) { throw "Mod build failed" }
 
-$output = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\bin\$Configuration\net10.0"
+$output = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\bin\$Configuration\net10.0"
 $releaseRoot = Join-Path $projectRoot "release"
 $packageRoot = Join-Path $releaseRoot "Sts2AutoRouteBridge-v$version"
 $modFolder = Join-Path $packageRoot "Sts2AutoRouteBridge"

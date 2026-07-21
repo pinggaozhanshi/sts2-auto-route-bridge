@@ -40,6 +40,6 @@ After adding a GitHub remote, publish the current commit and tag the release:
 ```powershell
 git remote add origin https://github.com/<account>/<repository>.git
 git push -u origin main
-git tag v0.9.0
-git push origin v0.9.0
+git tag v0.10.0
+git push origin v0.10.0
 ```

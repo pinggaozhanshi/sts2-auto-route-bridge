@@ -14,7 +14,7 @@ internal sealed record InGameRoutePlan(
 
 /// <summary>
 /// Native in-game route planner. The scoring model mirrors
-/// src/sts2_auto_battle/route_planner.py — keep the two implementations in sync.
+/// src/sts2_route_planner/route_planner.py; keep the two implementations in sync.
 ///
 /// Model notes:
 /// - Survival is judged by the minimum HP over the whole path, not the final HP,

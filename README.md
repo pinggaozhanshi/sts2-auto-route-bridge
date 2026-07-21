@@ -1,127 +1,57 @@
-# STS2 Auto Battle
+# STS2 Auto Route Bridge
 
-《杀戮尖塔 2》自动战斗助手框架。目标是在一场战斗内，根据当前手牌、牌库、敌人、友方、能量、遗物和状态，选择让本次战斗生命损失尽量低的动作序列。
+《杀戮尖塔 2》游戏内路线规划模组。模组直接读取当前地图、角色资源和牌组升级空间，在原版虚线路径上显示两种路线：
 
-## 当前结论
+- 绿色：综合生命安全、成长收益和后续分支的推荐路线。
+- 红色：火堆最多的路线；火堆数量相同时，优先问号最多的路线。
+- 蓝色：两条路线重合的路段。
 
-截至 2026-05-01，STS2 mod 生态还在早期，但已经能看到几条路线：
+路线开关位于地图右侧图例下方，初始默认关闭。按钮作为图例的子控件，会跟随多人地图布局、分辨率和 UI 缩放变化。彩色路线直接附着到原版虚线节点，不遮挡地图图标，也不依赖截图或 OCR。
 
-- 游戏支持把 `.dll` / `.pck` 放入游戏目录下的 `mods` 文件夹加载，也可使用 Godot Universal Mod Manager。
-- 社区已有 BetterSpire2、ModConfig、BaseLib 类框架/工具。
-- Nexus 上已有 STS2 Modding Assistant MCP，说明通过桥接 mod 读取运行时状态、部署测试 mod 是可行方向。
-- SpireWiki 提供卡牌、遗物、怪物等数据入口，后续可做离线卡牌库同步器。
+## 多人兼容
 
-因此本项目先采用“采集后端可插拔”的架构：
+路线和按钮仅在本地显示，不向其他玩家同步，也不会修改存档或地图模型。其他玩家无需安装本模组。外部选点接口在多人游戏中会拒绝执行，避免替玩家提交地图选择。
 
-1. `BridgeStateCollector`：优先方案。由游戏内 mod 暴露本地 HTTP JSON，低延迟读取完整状态。
-2. `ScreenStateCollector`：备用方案。截图、OCR、模板匹配获取 UI 信息，适合还没写 bridge mod 时过渡。
-3. `CardLibrary`：本地 JSON 卡牌库，后续可接 SpireWiki/反编译资源同步。
-4. `AIPlanner`：调用外置 AI API，要求返回结构化 JSON 决策。
-5. `ActionExecutor`：把决策转成 bridge 命令或鼠标键盘操作。
+## 安装
 
-Bridge JSON 协议见 `docs/bridge_api.md`。
+Steam 创意工坊：
 
-游戏内 HTTP bridge 的 C# 骨架见 `bridge_mod/Sts2AutoBattleBridge`。
+https://steamcommunity.com/sharedfiles/filedetails/?id=3768599578
 
-低延迟路线说明见 `docs/low_latency_strategy.md`。
+手动安装时，将以下两个文件放入游戏目录的 `mods/Sts2AutoRouteBridge`：
 
-战斗机制和算法覆盖范围见 `docs/combat_mechanics_notes.md`。
+- `Sts2AutoRouteBridge.dll`
+- `Sts2AutoRouteBridge.json`
 
-## 快速开始
+本机可直接构建并安装：
 
-Windows 配置 Python 到 PATH 的详细步骤见 `docs/windows_python_path.md`。
+```powershell
+.\scripts\install_game_mod.ps1
+```
+
+## 开发
+
+要求：Windows x64、.NET 10 SDK，以及已安装的 Steam 版《杀戮尖塔 2》。游戏模组源码位于 `bridge_mod/Sts2AutoRouteBridge.GameMod`。
+
+构建发布包：
+
+```powershell
+.\scripts\package_release.ps1
+```
+
+Python 路线规划器是可选的诊断工具：
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e .
-copy config.example.toml config.toml
+pip install -e ".[dev]"
+sts2-auto-route --config config.example.toml --mock --dry-run
 ```
 
-配置环境变量：
+## 文档
 
-```powershell
-$env:STS2_AI_API_KEY="你的 API Key"
-```
-
-试运行一次决策循环：
-
-```powershell
-sts2-auto-battle --config config.toml --dry-run
-```
-
-没有接入游戏 bridge 或 AI Key 时，可以先跑 mock 状态和本地规则规划器：
-
-```powershell
-sts2-auto-battle --config config.toml --collector mock --planner heuristic --dry-run
-```
-
-本回合最小掉血搜索规划器：
-
-```powershell
-sts2-auto-battle --config config.toml --collector mock --planner simulator --dry-run
-```
-
-低延迟混合规划器会先用本地 simulator 保底，只在 AI 很快返回时采用更优决策：
-
-```powershell
-sts2-auto-battle --config config.toml --collector mock --planner hybrid --dry-run
-```
-
-也可以启动一个本地 mock bridge，用来验证真实 HTTP bridge 路径：
-
-```powershell
-sts2-mock-bridge --state data/mock_combat.json
-```
-
-另开一个 PowerShell：
-
-```powershell
-sts2-auto-battle --config config.toml --planner heuristic
-```
-
-检查 bridge 是否在线、状态字段是否能解析：
-
-```powershell
-sts2-auto-battle --config config.toml --doctor
-```
-
-测量本地 bridge 延迟：
-
-```powershell
-sts2-auto-battle --config config.toml --bench-latency --bench-iterations 100
-```
-
-测量规划器延迟：
-
-```powershell
-sts2-auto-battle --config config.toml --collector mock --planner simulator --bench-planner --bench-iterations 1000
-```
-
-连续运行直到战斗结束：
-
-```powershell
-sts2-auto-battle --config config.toml --planner heuristic --loop
-```
-
-## 外置 AI 返回格式
-
-AI 必须返回 JSON：
-
-```json
-{
-  "goal": "minimize_hp_loss",
-  "reasoning_summary": "简短说明",
-  "actions": [
-    {"type": "play_card", "card_instance_id": "hand_0", "target_id": "enemy_0"},
-    {"type": "end_turn"}
-  ]
-}
-```
-
-## 资料来源
-
-- STS2 mods 安装说明：https://sts2mods.com/how-to-install-mods-for-slay-the-spire-2/
-- STS2 Modding Assistant MCP：https://www.nexusmods.com/slaythespire2/mods/345?tab=docs
-- BetterSpire2：https://www.nexusmods.com/slaythespire2/mods/2
-- SpireWiki：https://spirewiki.com/
+- [路线算法](docs/route_planning.md)
+- [本地路线接口](docs/route_bridge_api.md)
+- [兼容性策略](docs/compatibility.md)
+- [发布流程](docs/publishing.md)
+- [卡牌升级优先级](docs/card_upgrade_priorities.md)

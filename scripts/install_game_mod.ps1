@@ -14,9 +14,9 @@ if (-not $target.StartsWith($gameRoot, [System.StringComparison]::OrdinalIgnoreC
 }
 
 $gameData = Join-Path $gameRoot "data_sts2_windows_x86_64"
-$project = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoBattleBridge.GameMod.csproj"
+$project = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.GameMod.csproj"
 $nugetConfig = Join-Path $projectRoot "NuGet.Config"
-$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoRouteBridge.json"
+$manifestPath = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.json"
 
 if (-not $SkipGameVersionCheck) {
     $releaseInfoPath = Join-Path $gameRoot "release_info.json"
@@ -55,8 +55,8 @@ if ($null -ne $gameProcess) {
     throw "Slay the Spire 2 is still running. Close the game before installing the updated mod."
 }
 
-$modOutput = Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\bin\$Configuration\net10.0"
+$modOutput = Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\bin\$Configuration\net10.0"
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $modOutput "Sts2AutoRouteBridge.dll") -Destination $target -Force
-Copy-Item -LiteralPath (Join-Path $projectRoot "bridge_mod\Sts2AutoBattleBridge.GameMod\Sts2AutoRouteBridge.json") -Destination $target -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "bridge_mod\Sts2AutoRouteBridge.GameMod\Sts2AutoRouteBridge.json") -Destination $target -Force
 Write-Host "Installed STS2 Auto Route Bridge to $target"

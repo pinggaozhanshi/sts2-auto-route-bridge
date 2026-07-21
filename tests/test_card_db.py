@@ -1,14 +1,13 @@
 import json
 from pathlib import Path
 
-from sts2_auto_battle.card_library import CardLibrary
-from sts2_auto_battle.route_collectors import route_state_from_bridge
-from sts2_auto_battle.route_planner import AdaptiveRoutePlanner
-from sts2_auto_battle.upgrade_rules import OVERRIDES, PRIORITY_SCORES, build_card_entry, classify_card
+from sts2_route_planner.card_library import CardLibrary
+from sts2_route_planner.route_collectors import route_state_from_bridge
+from sts2_route_planner.route_planner import AdaptiveRoutePlanner
+from sts2_route_planner.upgrade_rules import OVERRIDES, PRIORITY_SCORES, build_card_entry, classify_card
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CARDS_DB = PROJECT_ROOT / "data" / "cards_db.json"
-EXAMPLE_DB = PROJECT_ROOT / "data" / "cards.example.json"
 
 
 def _codex_card(**overrides):
@@ -79,14 +78,6 @@ def test_card_library_loads_generated_db() -> None:
     assert library.get("Zap").card_id == "ZAP"          # name lookup
     assert library.best_upgrade_score(["ZAP", "DEFEND_DEFECT"]) == PRIORITY_SCORES["S"]
     assert library.best_upgrade_score([]) == 0.0
-
-
-def test_card_library_still_loads_example_json() -> None:
-    library = CardLibrary.from_json(EXAMPLE_DB)
-    strike = library.get("Strike_R")
-    assert strike is not None
-    assert strike.name == "Strike"
-    assert strike.upgrade_score == 0.0
 
 
 def _smith_state(unupgraded_card_ids: list[str]) -> dict:
