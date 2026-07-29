@@ -17,6 +17,7 @@ public static class Entry
             // localhost port twice when the game scene becomes ready.
             harmony.CreateClassProcessor(typeof(GameBootstrapPatch)).Patch();
             harmony.CreateClassProcessor(typeof(MapRouteOverlayPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(MapRouteOverlayMapChangedPatch)).Patch();
             GD.Print("[Sts2AutoRouteBridge] initialized for game mod loader");
         }
         catch (Exception ex)

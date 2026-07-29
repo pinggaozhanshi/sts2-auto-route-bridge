@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from .route_collectors import state_fingerprint
 from .route_models import MapCoord, RouteNode, RoutePlan, RouteState
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class RoutePolicy:
-    max_paths: int = 10000
+    max_paths: int = 10_000
     beam_width: int = 64
     death_buffer: float = 6.0
     loss_weight: float = 1.35
@@ -39,82 +39,102 @@ class _PathScore:
     flexibility: float
 
 
+@dataclass(slots=True, frozen=True)
+class _NodeOutcome:
+    loss: float
+    gain: float
+    gold_delta: float
+    potions_spent: int = 0
+    smith_used: bool = False
+
+
 @dataclass(slots=True)
 class _Cursor:
-    """Running simulation state used by the beam-search fallback."""
-
     path: list[MapCoord]
     node: RouteNode
     hp: float
     gold: float
     strength: float
+    potions: int
+    smiths_used: int
     loss: float
     gain: float
-
+    rest_count: int
+    unknown_count: int
 
 class AdaptiveRoutePlanner:
-    """Enumerates legal paths and re-scores them from the latest run resources.
+    """Scores complete map paths from the latest run state.
 
-    The scoring model mirrors bridge_mod/.../InGameRoutePlanner.cs — keep the two
-    implementations in sync. Model notes:
-
-    - Survival is judged by the minimum HP over the whole path, not the final HP,
-      so routes that would kill the player mid-way are correctly rejected even if
-      a later rest site would heal back up.
-    - Compounding gains (cards, relics, upgrades, elite rewards) are discounted by
-      a time horizon: a gain on the first floor pays off for the rest of the act,
-      the same gain right before the boss is worth almost nothing this act.
-    - Rest sites choose greedily between healing and smithing based on current HP
-      and the best remaining upgrade: with a CardLibrary attached and
-      ``unupgraded_card_ids`` populated, smith value scales with the real
-      upgrade priority (S/A/B/C from data/cards_db.json); otherwise it falls
-      back to the unupgraded-count heuristic.
-    - Flexibility counts distinct escape branches (children leaving the path),
-      capped, instead of the old arbitrary depth-divided formula.
-    - Path enumeration counts all paths via DP first; only when the total exceeds
-      ``policy.max_paths`` does it fall back to a per-depth beam search, so normal
-      maps always get a complete, deterministic enumeration.
+    The game-mod C# planner mirrors this model. Resources consumed on a path are
+    stateful: potion relief cannot be reused by later elites, and every campfire
+    smith consumes one remaining upgrade target.
     """
 
     def __init__(self, policy: RoutePolicy | None = None, card_library: "CardLibrary | None" = None) -> None:
         self.policy = policy or RoutePolicy()
-        # Optional card database: when RunResources.unupgraded_card_ids is
-        # populated, rest-site smithing is valued by the best real upgrade
-        # available (upgrade_priority) instead of the raw unupgraded count.
         self.card_library = card_library
 
-    def _best_upgrade_score(self, state: RouteState) -> float:
+    def _upgrade_scores(self, state: RouteState) -> list[float]:
         if self.card_library is None:
-            return 0.0
-        return self.card_library.best_upgrade_score(state.resources.unupgraded_card_ids)
+            return []
+        return self.card_library.upgrade_scores_for(state.resources.unupgraded_card_ids)
 
     def plan(self, state: RouteState) -> RoutePlan:
         paths = self._enumerate_paths(state)
         if not paths:
             raise ValueError("No legal route from the current map position")
-        scored = sorted((self._score_path(state, path) for path in paths), key=self._sort_key, reverse=True)
+        scored = sorted((self._score_path(state, path) for path in paths), key=self._green_sort_key)
         best = scored[0]
-        next_coord = best.path[0]
+
+        # The comparison route is useful only when it remains realistically
+        # reachable. Preserve the requested rest-site/question-mark priority,
+        # but never pick a lethal route while a survivable one exists.
+        red_pool = [item for item in scored if item.survival_margin > 0] or scored
+        max_rest = sorted(red_pool, key=lambda item: self._red_sort_key(state, item))[0]
+
+        alternatives: list[dict] = []
+        seen_starts = {best.path[0]}
+        for item in scored[1:]:
+            if item.path[0] in seen_starts:
+                continue
+            seen_starts.add(item.path[0])
+            alternatives.append(self._alternative(item))
+            if len(alternatives) == 3:
+                break
+
         return RoutePlan(
-            next_coord=next_coord,
+            next_coord=best.path[0],
             path=best.path,
             score=round(best.score, 3),
             survival_margin=round(best.survival_margin, 3),
             expected_hp_loss=round(best.hp_loss, 3),
             rationale=self._rationale(state, best),
-            alternatives=[self._alternative(item) for item in scored[1:4]],
+            alternatives=alternatives,
             state_fingerprint=state_fingerprint(state),
+            max_rest_path=max_rest.path,
+            max_rest_survival_margin=round(max_rest.survival_margin, 3),
         )
 
     @staticmethod
-    def _sort_key(item: _PathScore) -> tuple:
-        # Feasible routes first, then score, then margin; the path key keeps the
-        # ordering fully deterministic across runs and across the C#/Python ports.
+    def _path_key(item: _PathScore) -> tuple[str, ...]:
+        return tuple(coord.key for coord in item.path)
+
+    def _green_sort_key(self, item: _PathScore) -> tuple:
         return (
-            item.survival_margin > 0,
-            item.score,
-            item.survival_margin,
-            tuple(coord.key for coord in item.path),
+            not (item.survival_margin > 0),
+            -item.score,
+            -item.survival_margin,
+            self._path_key(item),
+        )
+
+    def _red_sort_key(self, state: RouteState, item: _PathScore) -> tuple:
+        node_types = [state.node(coord).node_type for coord in item.path]
+        return (
+            -node_types.count("rest_site"),
+            -node_types.count("unknown"),
+            -item.score,
+            -item.survival_margin,
+            self._path_key(item),
         )
 
     def _enumerate_paths(self, state: RouteState) -> list[list[MapCoord]]:
@@ -123,7 +143,14 @@ class AdaptiveRoutePlanner:
         total = sum(self._count_paths(state, node, memo) for node in starts)
         if total <= self.policy.max_paths:
             return self._enumerate_all(state, starts)
-        return self._beam_enumerate(state, starts)
+
+        # Preserve candidates for both objectives when the full map is too
+        # large to enumerate. A green-only beam can otherwise discard the
+        # maximum-campfire route before the red comparison is calculated.
+        green = self._beam_enumerate(state, starts, "green")
+        red = self._beam_enumerate(state, starts, "rest")
+        unique = {tuple(coord.key for coord in path): path for path in green + red}
+        return list(unique.values())
 
     def _count_paths(self, state: RouteState, node: RouteNode, memo: dict[str, int]) -> int:
         if node.coord.key in memo:
@@ -151,11 +178,14 @@ class AdaptiveRoutePlanner:
             stack.extend((path + [child.coord], child) for child in children)
         return paths
 
-    def _beam_enumerate(self, state: RouteState, starts: list[RouteNode]) -> list[list[MapCoord]]:
-        """Safety valve for pathological maps: keeps only the best ``beam_width``
-        prefixes per depth, ordered by the running (undiscounted) score. Final
-        scoring still recomputes every candidate exactly in ``_score_path``."""
-        frontier = [self._seed_cursor(state, node) for node in starts]
+    def _beam_enumerate(
+        self,
+        state: RouteState,
+        starts: list[RouteNode],
+        objective: Literal["green", "rest"],
+    ) -> list[list[MapCoord]]:
+        scores = self._upgrade_scores(state)
+        frontier = [self._seed_cursor(state, node, scores) for node in starts]
         results: list[list[MapCoord]] = []
         while frontier:
             following: list[_Cursor] = []
@@ -164,36 +194,53 @@ class AdaptiveRoutePlanner:
                 if cursor.node.node_type == "boss" or not children:
                     results.append(cursor.path)
                     continue
-                following.extend(self._advance(state, cursor, child) for child in children)
-            following.sort(key=lambda cursor: cursor.gain - cursor.loss * self.policy.loss_weight, reverse=True)
+                following.extend(self._advance(state, cursor, child, scores) for child in children)
+            if objective == "green":
+                following.sort(key=lambda cursor: (
+                    -(cursor.gain - cursor.loss * self.policy.loss_weight),
+                    tuple(coord.key for coord in cursor.path),
+                ))
+            else:
+                following.sort(key=lambda cursor: (
+                    -cursor.rest_count,
+                    -cursor.unknown_count,
+                    -(cursor.gain - cursor.loss * self.policy.loss_weight),
+                    tuple(coord.key for coord in cursor.path),
+                ))
             frontier = following[: self.policy.beam_width]
         return results
 
-    def _seed_cursor(self, state: RouteState, node: RouteNode) -> _Cursor:
+    def _seed_cursor(self, state: RouteState, node: RouteNode, scores: list[float]) -> _Cursor:
         hp = float(state.resources.hp)
         strength = max(0.55, self._deck_strength(state))
-        loss, gain, gold_delta = self._node_value(state, node, hp, strength, float(state.resources.gold), 0, 1.0)
-        return _Cursor([node.coord], node, hp - loss, float(state.resources.gold) + gold_delta, strength + gain * 0.045, loss, gain)
-
-    def _advance(self, state: RouteState, cursor: _Cursor, node: RouteNode) -> _Cursor:
-        index = len(cursor.path)
-        loss, gain, gold_delta = self._node_value(state, node, cursor.hp, cursor.strength, cursor.gold, index, 1.0)
+        outcome = self._node_outcome(state, node, hp, strength, float(state.resources.gold), state.resources.potion_count, 0, scores, 0, 1.0)
         return _Cursor(
-            cursor.path + [node.coord],
-            node,
-            cursor.hp - loss,
-            cursor.gold + gold_delta,
-            cursor.strength + gain * 0.045,
-            cursor.loss + loss,
-            cursor.gain + gain,
+            [node.coord], node, hp - outcome.loss, float(state.resources.gold) + outcome.gold_delta,
+            strength + outcome.gain * 0.045, state.resources.potion_count - outcome.potions_spent,
+            int(outcome.smith_used), outcome.loss, outcome.gain,
+            int(node.node_type == "rest_site"), int(node.node_type == "unknown"),
+        )
+
+    def _advance(self, state: RouteState, cursor: _Cursor, node: RouteNode, scores: list[float]) -> _Cursor:
+        outcome = self._node_outcome(
+            state, node, cursor.hp, cursor.strength, cursor.gold, cursor.potions,
+            cursor.smiths_used, scores, len(cursor.path), 1.0,
+        )
+        return _Cursor(
+            cursor.path + [node.coord], node, cursor.hp - outcome.loss, cursor.gold + outcome.gold_delta,
+            cursor.strength + outcome.gain * 0.045, cursor.potions - outcome.potions_spent,
+            cursor.smiths_used + int(outcome.smith_used), cursor.loss + outcome.loss,
+            cursor.gain + outcome.gain, cursor.rest_count + int(node.node_type == "rest_site"),
+            cursor.unknown_count + int(node.node_type == "unknown"),
         )
 
     def _score_path(self, state: RouteState, path: list[MapCoord]) -> _PathScore:
         hp = float(state.resources.hp)
         gold = float(state.resources.gold)
         strength = max(0.55, self._deck_strength(state))
-        unupgraded = max(0, state.resources.deck_size - state.resources.upgraded_cards)
-        best_upgrade = self._best_upgrade_score(state)
+        potions = state.resources.potion_count
+        scores = self._upgrade_scores(state)
+        smiths_used = 0
         total = len(path)
         on_path = set(path)
         escapes: set[MapCoord] = set()
@@ -202,16 +249,15 @@ class AdaptiveRoutePlanner:
         min_hp = hp
         for index, coord in enumerate(path):
             node = state.node(coord)
-            # Compounding gains are worth more the more act remains after them.
             horizon = (total - index) / total
-            loss, gain, gold_delta = self._node_value(
-                state, node, hp, strength, gold, index, horizon, unupgraded, best_upgrade,
-            )
-            expected_loss += loss
-            hp -= loss
-            power_gain += gain
-            gold += gold_delta
-            strength += gain * 0.045
+            outcome = self._node_outcome(state, node, hp, strength, gold, potions, smiths_used, scores, index, horizon)
+            expected_loss += outcome.loss
+            hp -= outcome.loss
+            power_gain += outcome.gain
+            gold += outcome.gold_delta
+            strength += outcome.gain * 0.045
+            potions -= outcome.potions_spent
+            smiths_used += int(outcome.smith_used)
             min_hp = min(min_hp, hp)
             escapes.update(child for child in node.children if child not in on_path)
         margin = min_hp - self.policy.death_buffer
@@ -235,41 +281,65 @@ class AdaptiveRoutePlanner:
         late_scale = 1.0 + min(depth, 12) * 0.025
         return act_scale * late_scale / max(0.55, strength)
 
+    def _node_outcome(
+        self,
+        state: RouteState,
+        node: RouteNode,
+        hp: float,
+        strength: float,
+        gold: float,
+        potions: int,
+        smiths_used: int,
+        upgrade_scores: list[float],
+        depth: int,
+        horizon: float,
+    ) -> _NodeOutcome:
+        risk = self._risk_scale(state, depth, strength)
+        remaining_upgrades = max(0, state.resources.deck_size - state.resources.upgraded_cards)
+        best_upgrade = upgrade_scores[smiths_used] if smiths_used < len(upgrade_scores) else 0.0
+        fallback_upgrades = max(0, remaining_upgrades - max(len(upgrade_scores), smiths_used))
+        return self._node_value(node, hp, state.resources.max_hp, gold, potions, risk, horizon, fallback_upgrades, best_upgrade)
+
     def _node_value(
-        self, state: RouteState, node: RouteNode, hp: float, strength: float,
-        gold: float, depth: int, horizon: float, unupgraded: int = 0,
-        best_upgrade: float = 0.0,
-    ) -> tuple[float, float, float]:
-        risk_scale = self._risk_scale(state, depth, strength)
+        self,
+        node: RouteNode,
+        hp: float,
+        max_hp: int,
+        gold: float,
+        potions: int,
+        risk: float,
+        horizon: float,
+        fallback_upgrades: int,
+        best_upgrade: float,
+    ) -> _NodeOutcome:
         if node.node_type == "monster":
-            return 5.5 * risk_scale, 3.6 * horizon, 18.0
+            return _NodeOutcome(5.5 * risk, 3.6 * horizon, 18.0)
         if node.node_type == "elite":
-            potion_relief = min(state.resources.potion_count, 2) * 2.0
-            return max(2.0, 15.0 * risk_scale - potion_relief), self.policy.elite_reward * horizon, 30.0
+            spent = min(potions, 2)
+            return _NodeOutcome(max(2.0, 15.0 * risk - spent * 2.0), self.policy.elite_reward * horizon, 30.0, spent)
         if node.node_type == "rest_site":
-            missing = max(0.0, state.resources.max_hp - hp)
-            heal = min(missing, state.resources.max_hp * self.policy.rest_heal_ratio)
-            if hp / max(1, state.resources.max_hp) < self.policy.rest_hp_threshold and heal > self.policy.min_useful_heal:
-                return -heal, 1.0, 0.0
+            missing = max(0.0, max_hp - hp)
+            heal = min(missing, max_hp * self.policy.rest_heal_ratio)
+            if hp / max(1, max_hp) < self.policy.rest_hp_threshold and heal > self.policy.min_useful_heal:
+                return _NodeOutcome(-heal, 1.0, 0.0)
             if best_upgrade > 0.0:
-                # Card database available: value smithing by the best real
-                # upgrade in the deck (S-tier = full upgrade_reward).
                 smith = self.policy.upgrade_reward * min(1.0, best_upgrade / PRIORITY_SCORES["S"]) * horizon
-            else:
-                smith = self.policy.upgrade_reward * min(1.0, unupgraded / 5.0) * horizon
-            return 0.0, max(0.5, smith), 0.0
+                return _NodeOutcome(0.0, max(0.5, smith), 0.0, smith_used=True)
+            if fallback_upgrades > 0:
+                smith = self.policy.upgrade_reward * min(1.0, fallback_upgrades / 5.0) * horizon
+                return _NodeOutcome(0.0, max(0.5, smith), 0.0, smith_used=True)
+            return _NodeOutcome(0.0, 0.5, 0.0)
         if node.node_type == "shop":
             spendable = gold >= 75
-            return 0.0, min(12.0, gold / 22.0) * horizon if spendable else 0.5, -min(gold, 180.0) if spendable else 0.0
+            return _NodeOutcome(0.0, min(12.0, gold / 22.0) * horizon if spendable else 0.5, -min(gold, 180.0) if spendable else 0.0)
         if node.node_type == "treasure":
-            return 0.0, self.policy.relic_reward * horizon, 0.0
+            return _NodeOutcome(0.0, self.policy.relic_reward * horizon, 0.0)
         if node.node_type == "unknown":
-            # Expected value includes possible combat and event HP costs; lower HP makes uncertainty less attractive.
-            caution = 1.35 if hp / max(1, state.resources.max_hp) < 0.40 else 1.0
-            return 2.8 * risk_scale * caution, 4.5 * horizon, 8.0
+            caution = 1.35 if hp / max(1, max_hp) < 0.40 else 1.0
+            return _NodeOutcome(2.8 * risk * caution, 4.5 * horizon, 8.0)
         if node.node_type == "boss":
-            return 22.0 * risk_scale, 25.0 * horizon, 0.0
-        return 0.0, 0.0, 0.0
+            return _NodeOutcome(22.0 * risk, 0.0, 0.0)
+        return _NodeOutcome(0.0, 0.0, 0.0)
 
     @staticmethod
     def _alternative(item: _PathScore) -> dict:

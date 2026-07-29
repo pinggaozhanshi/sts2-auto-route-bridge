@@ -44,6 +44,8 @@ def main() -> None:
     print(json.dumps({
         "next": {"col": plan.next_coord.col, "row": plan.next_coord.row},
         "path": [{"col": coord.col, "row": coord.row} for coord in plan.path],
+        "max_rest_path": [{"col": coord.col, "row": coord.row} for coord in plan.max_rest_path],
+        "max_rest_survival_margin": plan.max_rest_survival_margin,
         "score": plan.score,
         "survival_margin": plan.survival_margin,
         "expected_hp_loss": plan.expected_hp_loss,

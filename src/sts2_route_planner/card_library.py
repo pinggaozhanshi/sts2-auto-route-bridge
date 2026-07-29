@@ -61,6 +61,13 @@ class CardLibrary:
     def best_upgrade_score(self, card_ids: list[str]) -> float:
         return max((self.upgrade_score_of(card_id) for card_id in card_ids), default=0.0)
 
+    def upgrade_scores_for(self, card_ids: list[str]) -> list[float]:
+        """Returns one smith value per remaining card, strongest first."""
+        return sorted(
+            (score for card_id in card_ids if (score := self.upgrade_score_of(card_id)) > 0.0),
+            reverse=True,
+        )
+
 
 def _definition_from_payload(card_id: str, payload: dict[str, Any]) -> CardDefinition:
     return CardDefinition(

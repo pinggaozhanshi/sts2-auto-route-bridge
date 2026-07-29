@@ -3,10 +3,10 @@
   "name": "STS2 Auto Route Bridge",
   "author": "local",
   "description": "In-game adaptive route overlays with an optional local route API.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "has_pck": false,
   "has_dll": true,
   "dependencies": [],
   "affects_gameplay": false,
-  "min_game_version": "0.109.0"
+  "min_game_version": "0.109.1"
 }

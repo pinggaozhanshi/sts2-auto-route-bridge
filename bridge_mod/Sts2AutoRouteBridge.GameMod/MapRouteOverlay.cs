@@ -17,6 +17,16 @@ internal static class MapRouteOverlayPatch
     }
 }
 
+[HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.SetMap))]
+internal static class MapRouteOverlayMapChangedPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(NMapScreen __instance)
+    {
+        MapRouteOverlay.ScheduleApply(__instance);
+    }
+}
+
 internal static class MapRouteOverlay
 {
     private const string OverlayNamePrefix = "Sts2AutoRouteOverlay_";
@@ -24,8 +34,8 @@ internal static class MapRouteOverlay
     private const float ToggleButtonWidth = 156.0f;
     private const float ToggleButtonHeight = 42.0f;
     private const float ToggleButtonGap = 14.0f;
-    private const int MaxApplyAttempts = 12;
-    private const double RetryDelaySeconds = 0.08;
+    private const int MaxApplyAttempts = 40;
+    private const double RetryDelaySeconds = 0.10;
     private static bool _enabled;
 
     private static readonly FieldInfo? PathsContainerField = typeof(NMapScreen)
@@ -35,9 +45,19 @@ internal static class MapRouteOverlay
     private static readonly FieldInfo? PathsField = typeof(NMapScreen)
         .GetField("_paths", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    private static readonly Color RecommendedColor = new("35d07f");
-    private static readonly Color MaxRestColor = new("ef5b64");
-    private static readonly Color SharedColor = new("4a8dff");
+    // Bright cores plus a near-black outline remain legible over both the map
+    // art and the original pale dashed paths.
+    private static readonly Color RecommendedColor = new("39ff88");
+    private static readonly Color MaxRestColor = new("ff4d5f");
+    private static readonly Color SharedColor = new("41b9ff");
+    private static readonly Color OutlineColor = new(0.01f, 0.015f, 0.025f, 0.96f);
+    private static readonly Vector2[] OutlineOffsets =
+    [
+        new(-1.15f, 0.0f), new(1.15f, 0.0f),
+        new(0.0f, -1.15f), new(0.0f, 1.15f),
+        new(-0.8f, -0.8f), new(-0.8f, 0.8f),
+        new(0.8f, -0.8f), new(0.8f, 0.8f),
+    ];
 
     public static void ScheduleApply(NMapScreen screen, int attempt = 0)
     {
@@ -49,8 +69,14 @@ internal static class MapRouteOverlay
             if (!GodotObject.IsInstanceValid(screen) || !screen.IsInsideTree())
                 return;
 
-            if (Apply(screen) || attempt >= MaxApplyAttempts)
+            if (Apply(screen))
                 return;
+
+            if (attempt >= MaxApplyAttempts)
+            {
+                GD.PrintErr("[Sts2AutoRouteBridge] map paths did not become ready before overlay retry timed out");
+                return;
+            }
 
             var timer = screen.GetTree()?.CreateTimer(RetryDelaySeconds);
             if (timer is not null)
@@ -60,6 +86,8 @@ internal static class MapRouteOverlay
 
     private static bool Apply(NMapScreen screen)
     {
+        if (!screen.IsOpen)
+            return true;
         var pathsContainer = PathsContainerField?.GetValue(screen) as Control;
         var legend = MapLegendField?.GetValue(screen) as Control;
         if (pathsContainer is null || legend is null || !legend.IsInsideTree())
@@ -92,6 +120,7 @@ internal static class MapRouteOverlay
             return true;
 
         var overlayCount = 0;
+        var complete = true;
         foreach (var segment in allSegments)
         {
             var inRecommended = recommended.ContainsKey(segment.Key);
@@ -99,7 +128,9 @@ internal static class MapRouteOverlay
             var color = inRecommended && inMaxRest
                 ? SharedColor
                 : inRecommended ? RecommendedColor : MaxRestColor;
-            overlayCount += AddNativePathOverlay(screen, segment, color);
+            var sourceCount = AddNativePathOverlay(screen, segment, color);
+            overlayCount += sourceCount;
+            complete &= sourceCount > 0;
         }
 
         if (overlayCount > 0)
@@ -112,7 +143,7 @@ internal static class MapRouteOverlay
 
         // NMapScreen builds _paths after Open in some layouts. Returning false
         // keeps the short retry window alive until native path nodes exist.
-        return overlayCount > 0;
+        return complete && overlayCount > 0;
     }
 
     private static Dictionary<string, RouteSegment> BuildSegments(
@@ -265,28 +296,53 @@ internal static class MapRouteOverlay
             if (!GodotObject.IsInstanceValid(source))
                 continue;
 
+            if (source.Texture is null || source.Size.X < 1.0f || source.Size.Y < 1.0f)
+                continue;
+
             // Parenting to the original dashed TextureRect makes every map
             // transform, animation and multiplayer layout adjustment automatic.
-            var overlay = new TextureRect
+            // Offset copies form a narrow outline without filling the native
+            // transparent gaps that keep node icons unobscured.
+            for (var index = 0; index < OutlineOffsets.Length; index++)
             {
-                Name = $"{OverlayNamePrefix}{segment.Key}",
-                Texture = source.Texture,
-                ExpandMode = source.ExpandMode,
-                StretchMode = source.StretchMode,
-                FlipH = source.FlipH,
-                FlipV = source.FlipV,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                ZIndex = 1,
-                ZAsRelative = true,
-                SelfModulate = color,
-            };
-            source.AddChild(overlay);
-            overlay.Position = Vector2.Zero;
-            overlay.Size = source.Size;
-            overlay.PivotOffset = Vector2.Zero;
+                AddPathTexture(
+                    source, $"{OverlayNamePrefix}{segment.Key}_outline_{index}",
+                    OutlineColor, OutlineOffsets[index], 0);
+            }
+            AddPathTexture(
+                source, $"{OverlayNamePrefix}{segment.Key}_core", color,
+                Vector2.Zero, 1);
             count++;
         }
         return count;
+    }
+
+    private static void AddPathTexture(
+        TextureRect source,
+        string name,
+        Color color,
+        Vector2 offset,
+        int zIndex)
+    {
+        var overlay = new TextureRect
+        {
+            Name = name,
+            Texture = source.Texture,
+            ExpandMode = source.ExpandMode,
+            StretchMode = source.StretchMode,
+            FlipH = source.FlipH,
+            FlipV = source.FlipV,
+            TextureFilter = source.TextureFilter,
+            TextureRepeat = source.TextureRepeat,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = zIndex,
+            ZAsRelative = true,
+            SelfModulate = color,
+        };
+        source.AddChild(overlay);
+        overlay.Position = offset;
+        overlay.Size = source.Size;
+        overlay.PivotOffset = Vector2.Zero;
     }
 
     private static IReadOnlyList<TextureRect> FindNativePaths(

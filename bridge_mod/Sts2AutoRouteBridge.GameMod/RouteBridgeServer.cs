@@ -63,7 +63,7 @@ public sealed class RouteBridgeServer
             if (context.Request.HttpMethod == "GET" && path == "/health")
             {
                 await WriteJson(context, BridgeJson.Serialize(
-                    new HealthResult(true, "sts2-auto-route-bridge", "0.10.0")));
+                    new HealthResult(true, "sts2-auto-route-bridge", "0.10.1")));
                 return;
             }
 

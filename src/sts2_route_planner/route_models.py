@@ -87,4 +87,5 @@ class RoutePlan:
     rationale: str
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     state_fingerprint: str = ""
-
+    max_rest_path: list[MapCoord] = field(default_factory=list)
+    max_rest_survival_margin: float = 0.0

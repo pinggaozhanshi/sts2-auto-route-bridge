@@ -67,7 +67,11 @@ public sealed partial class RouteBridgeNode : Node, IRunStateProvider, IMapNodeE
             Volatile.Write(ref _cachedRunJson, BridgeJson.Serialize(new BridgeResult(false, "no active run")));
             return;
         }
-        var player = state.Players.FirstOrDefault();
+        var localNetId = RunManager.Instance?.NetService?.NetId;
+        var player = localNetId is not null
+            ? state.Players.FirstOrDefault(candidate => candidate.NetId == localNetId.Value)
+            : null;
+        player ??= state.Players.FirstOrDefault();
         if (player is null)
             return;
         var map = state.Map;

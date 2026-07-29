@@ -2,8 +2,8 @@
 
 ## Tested build
 
-- Game version: `0.109.0`
-- Mod version: `0.10.0`
+- Game version: `0.109.1`
+- Mod version: `0.10.1`
 - Platform: Windows x64
 - Runtime: .NET 10 and the GodotSharp assemblies shipped with the game
 - Dependencies: none
