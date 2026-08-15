@@ -27,6 +27,16 @@ internal static class MapRouteOverlayMapChangedPatch
     }
 }
 
+[HarmonyPatch(typeof(NMapScreen), nameof(NMapScreen.Close))]
+internal static class MapRouteOverlayClosedPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(NMapScreen __instance)
+    {
+        MapRouteOverlay.CancelPendingAndClear(__instance);
+    }
+}
+
 internal static class MapRouteOverlay
 {
     private const string OverlayNamePrefix = "Sts2AutoRouteOverlay_";
@@ -37,6 +47,8 @@ internal static class MapRouteOverlay
     private const int MaxApplyAttempts = 40;
     private const double RetryDelaySeconds = 0.10;
     private static bool _enabled;
+    private static int _applyGeneration;
+    private static readonly List<WeakReference<TextureRect>> ActiveOverlays = [];
 
     private static readonly FieldInfo? PathsContainerField = typeof(NMapScreen)
         .GetField("_pathsContainer", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -59,14 +71,29 @@ internal static class MapRouteOverlay
         new(0.8f, -0.8f), new(0.8f, 0.8f),
     ];
 
-    public static void ScheduleApply(NMapScreen screen, int attempt = 0)
+    public static void ScheduleApply(NMapScreen screen)
     {
-        if (!GodotObject.IsInstanceValid(screen))
+        var generation = ++_applyGeneration;
+        ScheduleAttempt(screen, generation, 0);
+    }
+
+    public static void CancelPendingAndClear(NMapScreen screen)
+    {
+        _applyGeneration++;
+        if (GodotObject.IsInstanceValid(screen))
+            Clear(screen);
+    }
+
+    private static void ScheduleAttempt(NMapScreen screen, int generation, int attempt)
+    {
+        if (generation != _applyGeneration || !GodotObject.IsInstanceValid(screen))
             return;
 
         Callable.From(() =>
         {
-            if (!GodotObject.IsInstanceValid(screen) || !screen.IsInsideTree())
+            if (generation != _applyGeneration
+                || !GodotObject.IsInstanceValid(screen)
+                || !screen.IsInsideTree())
                 return;
 
             if (Apply(screen))
@@ -80,7 +107,7 @@ internal static class MapRouteOverlay
 
             var timer = screen.GetTree()?.CreateTimer(RetryDelaySeconds);
             if (timer is not null)
-                timer.Timeout += () => ScheduleApply(screen, attempt + 1);
+                timer.Timeout += () => ScheduleAttempt(screen, generation, attempt + 1);
         }).CallDeferred();
     }
 
@@ -94,7 +121,7 @@ internal static class MapRouteOverlay
             return false;
 
         EnsureToggleButton(screen, legend);
-        Clear(pathsContainer);
+        Clear(screen);
         return !_enabled || DrawRoutes(screen);
     }
 
@@ -192,8 +219,7 @@ internal static class MapRouteOverlay
                 _enabled = !_enabled;
                 UpdateToggleButton(button);
                 PlayToggleButtonFeedback(button);
-                if (PathsContainerField?.GetValue(screen) is Control pathsContainer)
-                    Clear(pathsContainer);
+                CancelPendingAndClear(screen);
                 if (_enabled)
                     ScheduleApply(screen);
             };
@@ -343,6 +369,7 @@ internal static class MapRouteOverlay
         overlay.Position = offset;
         overlay.Size = source.Size;
         overlay.PivotOffset = Vector2.Zero;
+        ActiveOverlays.Add(new WeakReference<TextureRect>(overlay));
     }
 
     private static IReadOnlyList<TextureRect> FindNativePaths(
@@ -366,13 +393,35 @@ internal static class MapRouteOverlay
 
     private static void Clear(Node root)
     {
+        foreach (var reference in ActiveOverlays.ToArray())
+        {
+            if (reference.TryGetTarget(out var overlay)
+                && GodotObject.IsInstanceValid(overlay))
+            {
+                HideAndQueueFree(overlay);
+            }
+        }
+        ActiveOverlays.Clear();
+        ClearNamedOverlays(root);
+    }
+
+    private static void ClearNamedOverlays(Node root)
+    {
         foreach (var child in root.GetChildren().OfType<Node>().ToArray())
         {
             if (child.Name.ToString().StartsWith(OverlayNamePrefix, StringComparison.Ordinal))
-                child.QueueFree();
+                HideAndQueueFree(child);
             else
-                Clear(child);
+                ClearNamedOverlays(child);
         }
+    }
+
+    private static void HideAndQueueFree(Node node)
+    {
+        if (node is CanvasItem canvasItem)
+            canvasItem.Visible = false;
+        if (!node.IsQueuedForDeletion())
+            node.QueueFree();
     }
 
     private sealed record RouteSegment(MapPoint From, MapPoint To)

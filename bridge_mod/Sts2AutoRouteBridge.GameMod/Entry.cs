@@ -18,6 +18,7 @@ public static class Entry
             harmony.CreateClassProcessor(typeof(GameBootstrapPatch)).Patch();
             harmony.CreateClassProcessor(typeof(MapRouteOverlayPatch)).Patch();
             harmony.CreateClassProcessor(typeof(MapRouteOverlayMapChangedPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(MapRouteOverlayClosedPatch)).Patch();
             GD.Print("[Sts2AutoRouteBridge] initialized for game mod loader");
         }
         catch (Exception ex)

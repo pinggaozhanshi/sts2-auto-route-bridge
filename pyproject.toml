@@ -1,6 +1,6 @@
 [project]
 name = "sts2-auto-route"
-version = "0.10.1"
+version = "0.10.2"
 description = "Adaptive route planning tools for Slay the Spire 2."
 readme = "README.md"
 requires-python = ">=3.11"
